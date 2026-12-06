@@ -44,6 +44,28 @@ docker compose up -d --build --wait
 5. 检查推荐针孔与原孔的横向移位。
 6. 导出位置与倾角，交给样品员在吊带上复测。
 
+## 离线底稿合并演练（两台平板排压片）
+
+两台平板从同一份底稿离线排压片，回店后在「部件称量册」页顶部的**离线底稿合并台**（或直接访问 `/merge`）合并。预置口径全部为毫米：
+
+- 共同底稿 D0：左排压片 `YP-L` 在 **10**，右排压片 `YP-R` 在 **22**（底稿间距 12）。
+- 甲平板稿 A1：整组右移 **4**，两片按底稿坐标绝对重算为左 **14**、右 **26**。
+- 乙平板稿 B1：只把左片从 10 移到板上 **12 mm 刻线**，右片不动（22）；此时间距 22−12 = **10**，刚好合样卡。
+
+页面给出的合稿落点与取舍：
+
+- **左片落 x = 12 mm**，对准底板 12 mm 刻线（采乙稿落点）；
+- **其余压片照甲稿移动**：右片落 x = 26 mm（22 + 4）；
+- 合稿片间距为 26−12 = **14 mm**，比样卡的 10 mm 宽 **4 mm**——**牺牲的是样卡上的片间距**；若反保 10 mm 间距，左片须落 16 mm（26−10），就会偏离 12 mm 刻线 4 mm。页面用落点图、坐标卡和决议文字同时给出这一结论。
+
+合并工作流口径（状态保存在同一站点 Web Storage）：
+
+1. **异版底稿分开放**：D0、甲稿 A1、乙稿 B1 是 `state.drafts` 中三份独立 `DraftDoc`，合并只读取、绝不改写，互不覆盖。
+2. **合并重试不重复移位**：`applyMerge()` 每次调用 `resolveMerge()` 从底稿坐标求绝对落点（12 / 26）后按 id  upsert，重复点击只累加 `applications`，坐标不会二次 +4。
+3. **试算取合稿坐标**：点「用合稿坐标去试算」会把 `YP-L/YP-R` 写入 `trialRequest` 并跳转背针位置试算，Workbench 只预选合稿压片；演算 `evaluate` 读取的是称量册中的合稿坐标（仅两片时质心为 (18.59, 24) mm）。
+4. **撤回合稿保留后来单独调整的压片**：合并后用称量册编辑器改过的压片会打 `merge.manualAdjusted` 标记；`undoMerge()` 对这类压片原样保留（面板列出保留落点），未再调整且由合并新建的压片则随合稿移除，合并前已存在的记录恢复原值。撤回后可开启新合并周期，仍按 12 / 26 落账。
+5. 合并、撤回仅「录入员」可执行；试算对录入员/复核员开放，访客只读。
+
 ## 技术栈
 
 Vue 3.5.47, Vue Router 5.6.1, Pinia 4.1.0, Element Plus 2.14.9, Vite 8.4.1, TypeScript 6.0.3, Node.js 22.23.4, Web Storage, NGINX, Docker Compose
@@ -54,7 +76,7 @@ Vue 3.5.47, Vue Router 5.6.1, Pinia 4.1.0, Element Plus 2.14.9, Vite 8.4.1, Type
 src/                         浏览器端应用
   main.ts                    挂载 Vue、Pinia、路由和 Element Plus 组件
   Shell.vue                  全局导航与演示身份切换
-  router.ts                  四个业务页面的路由与默认跳转
+  router.ts                  四个业务页面与 /merge 合并台路由、默认跳转
   store.ts                   Pinia 工作区状态与更新订阅
   library.ts                 Element Plus 按钮与状态标签封装
   library-components.d.ts    全局组件的模板类型声明
@@ -62,11 +84,13 @@ src/                         浏览器端应用
     records.ts               「部件称量册」的录入字段与初始样例
     controls.ts              「背针位置试算」的参数与对比方案
     analysis.ts              用质量矩估算徽章倾角和可行背针定位
+    drafts.ts                两台平板的异版底稿、合稿纯决议（绝对落点、幂等）与压片组汇总
   pages/                     路由页面
     Overview.vue             「样品平衡图」的示例图与当前进度
-    Records.vue              「部件称量册」的维护、检索和分组筛选
-    Workbench.vue            「背针位置试算」的参数调整、选样与复核结果
+    Records.vue              「部件称量册」的维护、检索和分组筛选（顶部内嵌离线底稿合并台）
+    Workbench.vue            「背针位置试算」的参数调整、选样与复核结果（支持合稿坐标预选）
     Handoff.vue              「定位交接」的历史、签发与凭证下载
+    Merge.vue                「离线底稿合并台」独立页（/merge）
   components/                跨页面的界面组件
     FieldInput.vue           按字段类型显示数值、文本或选项输入
     MetricsStrip.vue         显示关键指标及读数口径
@@ -76,10 +100,12 @@ src/                         浏览器端应用
     ResultPanel.vue          组织计算结论、指标、图表与逐项发现
     ScenarioPicker.vue       切换业务预设
     SectionHead.vue          统一页面标题与操作区
+    MergeDesk.vue            离线压片合并台：落点决议、三版底稿分档、合并/重试/撤回/试算
+    PlateBoardDiagram.vue    底板毫米尺、12 mm 刻线与各版落点/片间距 SVG 图
   core/                      共享数据模型与本地工作流
-    types.ts                 录入记录、计算结果、快照和身份类型
+    types.ts                 录入记录、计算结果、快照、身份与底稿/合并记录类型
     workspace.ts             项目信息、路由路径、角色权限与数字显示
-    state.ts                 协调记录更新、演算与交接签发
+    state.ts                 协调记录更新、演算、交接签发与底稿合并/撤回
     storage.ts               站点隔离存储、样例装载与读写保护
     validation.ts            字段范围、选项和输入转换规则
     records.ts               记录查找、分组与选样
@@ -88,6 +114,7 @@ src/                         浏览器端应用
     base.css                 配色、字体、表单元素与通用样式
     layout.css               导航、页面栅格和响应式布局
     results.css              指标、分析图和复核结果的样式
+    merge.css                合并台、落点卡、底稿档、流水与试算横幅样式
 brief.json                   场景信息、页面标题、主题色与演示流程
 index.html                   Vite 应用入口文档
 package.json                 运行脚本与锁定的直接依赖

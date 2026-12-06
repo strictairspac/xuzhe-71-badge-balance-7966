@@ -9,6 +9,7 @@ import { useWorkspace, workspace } from '../store'
 import SectionHead from '../components/SectionHead.vue'
 import RecordTable from '../components/RecordTable.vue'
 import RecordEditor from '../components/RecordEditor.vue'
+import MergeDesk from '../components/MergeDesk.vue'
 
 const app = useWorkspace()
 const query = ref('')
@@ -20,10 +21,14 @@ const visible = computed(() => matchingRecords(app.state.items, query.value, gro
 
 <template>
   <main>
-    <SectionHead :title="meta.modules[1]" hint="筛选本批资料。演算可直接引用这里的记录。">
-      <AppButton v-if="editable" primary @click="edited = emptyRecord(fields)">新增记录</AppButton>
+    <SectionHead :title="meta.modules[1]" hint="筛选本批资料。两台平板的离线压片合稿后并入本册，演算可直接引用这里的记录。">
+      <div class="actions">
+        <RouterLink class="app-link" to="/merge">离线底稿合并台</RouterLink>
+        <AppButton v-if="editable" primary @click="edited = emptyRecord(fields)">新增记录</AppButton>
+      </div>
     </SectionHead>
-    <section class="panel">
+    <MergeDesk />
+    <section id="records-table" class="panel records-book">
       <div class="filters">
         <label class="field"><span>搜索记录</span><input v-model="query" type="search" placeholder="名称、分组、备注或字段值" /></label>
         <label class="field"><span>分组</span><select v-model="group"><option value="">全部分组</option>
